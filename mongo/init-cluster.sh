@@ -44,11 +44,26 @@ try {
 }
 JS
 
+echo "Waiting for config replica set primary..."
+deadline=$((SECONDS + 180))
+while true; do
+  if mongosh "mongodb://config1:27019" --quiet --eval "print(db.hello().isWritablePrimary)" 2>/dev/null | grep -q true; then
+    break
+  fi
+  if (( SECONDS >= deadline)); then
+    echo "Timed out waiting for config replica set primary" >&2
+    exit 1
+  fi
+  sleep 2
+done
+
 echo "Waiting for shard nodes..."
 wait_for_ping "mongodb://shard1a:27018" "shard1a"
 wait_for_ping "mongodb://shard1b:27018" "shard1b"
 wait_for_ping "mongodb://shard2a:27018" "shard2a"
 wait_for_ping "mongodb://shard2b:27018" "shard2b"
+wait_for_ping "mongodb://shard1c:27018" "shard1c"
+wait_for_ping "mongodb://shard2c:27018" "shard2c"
 
 mongosh "mongodb://shard1a:27018" --quiet <<'JS'
 try {
@@ -61,7 +76,8 @@ try {
       _id: "shard1ReplSet",
       members: [
         { _id: 0, host: "shard1a:27018" },
-        { _id: 1, host: "shard1b:27018" }
+        { _id: 1, host: "shard1b:27018" },
+        { _id: 2, host: "shard1c:27018" }
       ]
     }
   });
@@ -81,7 +97,8 @@ try {
       _id: "shard2ReplSet",
       members: [
         { _id: 0, host: "shard2a:27018" },
-        { _id: 1, host: "shard2b:27018" }
+        { _id: 1, host: "shard2b:27018" },
+        { _id: 2, host: "shard2c:27018" }
       ]
     }
   });
@@ -89,6 +106,21 @@ try {
   print("shard2 replica set initiated");
 }
 JS
+
+echo "Waiting for shard replica set primaries..."
+for endpoint in "mongodb://shard1a:27018" "mongodb://shard2a:27018"; do
+  deadline=$((SECONDS + 180))
+  while true; do
+    if mongosh "$endpoint" --quiet --eval "print(db.hello().isWritablePrimary)" 2>/dev/null | grep -q true; then
+      break
+    fi
+    if (( SECONDS >= deadline)); then
+      echo "Timed out waiting for shard primary at $endpoint" >&2
+      exit 1
+    fi
+    sleep 2
+  done
+done
 
 echo "Waiting for mongos..."
 wait_for_ping "mongodb://mongos:27017" "mongos"
@@ -98,8 +130,8 @@ const admin = db.getSiblingDB("admin");
 
 for (const shardName of ["shard1ReplSet", "shard2ReplSet"]) {
   const host = shardName === "shard1ReplSet"
-    ? "shard1ReplSet/shard1a:27018,shard1b:27018"
-    : "shard2ReplSet/shard2a:27018,shard2b:27018";
+    ? "shard1ReplSet/shard1a:27018,shard1b:27018,shard1c:27018"
+    : "shard2ReplSet/shard2a:27018,shard2b:27018,shard2c:27018";
   const shards = admin.runCommand({ listShards: 1 });
   if (!shards.shards.some((shard) => shard._id === shardName)) {
     const result = admin.runCommand({ addShard: host, name: shardName });

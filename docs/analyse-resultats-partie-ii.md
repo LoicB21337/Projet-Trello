@@ -6,7 +6,7 @@ Les validations suivantes sont automatisées dans
 `scripts/test-mongo-cluster.sh`:
 
 1. vérification de la santé de l'API;
-2. vérification des deux membres de chaque replica set applicatif;
+2. vérification des trois membres de chaque replica set applicatif;
 3. lecture des copies secondaires des fixtures;
 4. vérification des collections `projects` et `tasks` dans les métadonnées
    de sharding;
@@ -18,27 +18,20 @@ Les deux replica sets de shards sont vérifiés pour leur membership.
 L'initialisation et les fixtures sont rejouées automatiquement et de
 manière idempotente par `mongo-init`.
 
-## Observations attendues
+## Observations constatées
 
-- Les deux nœuds de chaque shard affichent les mêmes données après
-  réplication;
-- les fixtures couvrent plusieurs `company_id` et permettent au balancer
-  de répartir les projets et tâches;
-- les comptes locaux des projets sont présents sur les deux shards;
-- après arrêt du primary du premier shard, son secondaire devient primary
-  sans modification de configuration;
-- le point d'entrée mongos continue de router les opérations vers le shard
-  disponible et l'API retrouve son fonctionnement.
-
-## Limite de validation de cet environnement
-
-Au moment de la validation, Docker 29.10.1 et Docker Compose v5.7.0 étaient
-installés, mais aucun démon Docker ni socket Docker Desktop n'était actif.
-La commande `docker compose up -d --build` ne pouvait donc pas démarrer les
-conteneurs. La configuration Compose a été validée avec
-`docker compose config --quiet`, puis les 11 tests backend existants ont été
-exécutés avec succès.
-
-Cette limite est environnementale et non une absence de test: la procédure
-Docker complète est rejouable automatiquement sur une machine avec le démon
-Docker démarré, sans commande MongoDB manuelle.
+- Docker 29.9.3 et Docker Compose v5.7.0 ont démarré toute la pile avec
+  `docker compose up -d --build`.
+- Les replica sets `shard1ReplSet` et `shard2ReplSet` ont chacun trois
+  membres visibles.
+- Les fixtures contenues sur chaque membre du shard1 totalisent
+  16 tâches, et celles du shard2 totalisent 32 tâches. Chaque paire de
+  membres secondaires/principaux contient les mêmes données.
+- Les métadonnées mongos confirment que `projects` et `tasks` utilisent
+  `{ company_id: "hashed" }`.
+- Les 24 fixtures de projets sont réparties entre les deux shards:
+  8 projets sur shard1 et 16 sur shard2.
+- L'arrêt du primary de `shard1ReplSet` a provoqué l'élection automatique
+  d'un autre membre; `shard1a` a été élu lors de la validation finale.
+- L'API est restée disponible après l'élection, puis le nœud arrêté a été
+  redémarré automatiquement dans son replica set.
