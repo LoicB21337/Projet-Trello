@@ -24,12 +24,68 @@ Pour supprimer aussi la base locale :
 docker compose down -v
 ```
 
-## Architecture
+## Architecture MongoDB distribuee
+
+Le compose lance automatiquement:
+
+- trois serveurs de configuration MongoDB dans `configReplSet`;
+- deux shards repliquees, chacun compose de trois membres:
+  `shard1ReplSet` (`a`, `b`, `c`) et `shard2ReplSet` (`a`, `b`, `c`);
+- un routeur `mongos`, unique point d'entree MongoDB de l'API;
+- le service `mongo-init`, qui initie les replica sets, ajoute les shards,
+  active le sharding, cree les indexes et insere les fixtures;
+- le frontend, l'API et les volumes persistants des membres du cluster.
+
+Les collections `projects` et `tasks` sont shardees avec une cle hashée sur
+`company_id`. Cette clé conserve les données d'une même entreprise dans le
+même espace logique tout en répartissant les entreprises sur les deux shards
+grâce au hachage. Elle évite une distribution temporelle ou séquentielle
+défavorable. Les autres collections restent accessibles par `mongos` avec
+leurs index actuels.
+
+Les ports MongoDB ne sont pas publiés sur l'hôte. Seuls l'API (`8000`) et le
+frontend (`8080`) restent accessibles.
+
+## Tests
+
+Validation statique et tests backend:
+
+```bash
+./scripts/run-tests.sh
+```
+
+Validation complète de l'infrastructure après démarrage:
+
+```bash
+docker compose up -d --build
+./scripts/test-mongo-cluster.sh
+```
+
+Le script vérifie les membres des replica sets, les copies des fixtures,
+la répartition des projets entre les shards et l'élection automatique
+après arrêt du primary du premier shard.
+
+Pour supprimer les données distribuées:
+
+```bash
+docker compose down -v
+```
+
+Créer l'archive livrable:
+
+```bash
+./scripts/package-release.sh
+```
+
+## Structure
 
 - `frontend/` : application React/Vite, construite dans l'image puis servie par Nginx.
 - `backend/app/` : API FastAPI, acces asynchrone a MongoDB via PyMongo.
-- `compose.yml` : services web, api et mongo ; MongoDB n'est pas expose sur le poste hote.
-- `docs/` : specifications fonctionnelle et technique.
+- `mongo/init-cluster.sh` : initialisation automatique et idempotente du cluster.
+- `scripts/test-mongo-cluster.sh` : démonstration automatisée de réplication,
+  sharding et failover.
+- `compose.yml` : topologie complète du cluster et des applications.
+- `docs/` : specifications fonctionnelle, technique et analyse des résultats.
 
 Les routes de gestion de l'entreprise et des membres sont reservees au proprietaire. Les structures et regles API sont detaillees dans [la specification fonctionnelle](docs/specification-fonctionnelle.md) et [la specification technique](docs/specification-technique.md).
 

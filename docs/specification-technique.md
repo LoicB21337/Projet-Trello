@@ -4,8 +4,41 @@
 
 - `web` : React/Vite compile en fichiers statiques, servis par Nginx.
 - `api` : API REST FastAPI et PyMongo asynchrone ; Nginx transmet `/api/*` au service.
-- `mongo` : MongoDB officiel avec volume persistant `mongo_data`.
-- Docker Compose coordonne les services et attend que MongoDB puis l'API soient sains avant de demarrer le frontend.
+- `mongos` : routeur MongoDB unique pour l'application.
+- `config1`, `config2`, `config3` : serveurs de configuration dans `configReplSet`.
+- `shard1a`, `shard1b`, `shard1c` : replica set `shard1ReplSet`.
+- `shard2a`, `shard2b`, `shard2c` : replica set `shard2ReplSet`.
+- `mongo-init` : initialisation automatique et idempotente du cluster.
+- Docker Compose coordonne les services et attend mongos, l'initialisation puis l'API avant de demarrer le frontend.
+
+## Flux reseau distribue
+
+Le frontend et l'administrateur accedent respectivement aux ports `8080` et `8000`. Aucun port MongoDB n'est publie sur l'hote:
+
+```text
+frontend:80 -> api:8000 -> mongos:27017
+                                |
+                   configReplSet/27019
+                                |
+               +----------------+----------------+
+               |                                 |
+      shard1ReplSet/27018               shard2ReplSet/27018
+      3 membres, copies des donnees    3 membres, copies des donnees
+```
+
+Les trois serveurs de configuration constituent un replica set. Chaque shard
+constitue egalement un replica set de trois membres. Mongos relaie les
+requetes sans servir de stockage persistant.
+
+## Choix de la cle de sharding
+
+Les collections `projects` et `tasks` utilisent la cle hashée
+`{ company_id: "hashed" }`. `company_id` preserve l'affinite metier: les
+documents d'une meme entreprise restent identifies par le meme tenant.
+Le hachage repartit les entreprises entre les deux shards sans exposer de
+sens de range sur les ObjectId ou les identifiants temporels. Il est plus
+robuste qu'un `company_id` non haché pour eviter les hot spots si les
+entreprises arrivent en sequence.
 
 La configuration de connexion est fournie par `MONGODB_URI` et `MONGO_DATABASE`. Le code ne depend pas d'un nom de replica set ou d'un hote particulier ; une URI de replica set ou de cluster peut etre injectee par l'environnement. `docker compose up -d --build` utilise les valeurs par defaut pour un lancement local.
 
