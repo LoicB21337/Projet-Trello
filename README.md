@@ -29,8 +29,8 @@ docker compose down -v
 Le compose lance automatiquement:
 
 - trois serveurs de configuration MongoDB dans `configReplSet`;
-- deux shards repliquees, chacun compose de deux membres:
-  `shard1ReplSet` et `shard2ReplSet`;
+- deux shards repliquees, chacun compose de trois membres:
+  `shard1ReplSet` (`a`, `b`, `c`) et `shard2ReplSet` (`a`, `b`, `c`);
 - un routeur `mongos`, unique point d'entree MongoDB de l'API;
 - le service `mongo-init`, qui initie les replica sets, ajoute les shards,
   active le sharding, cree les indexes et insere les fixtures;

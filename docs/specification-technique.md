@@ -6,8 +6,8 @@
 - `api` : API REST FastAPI et PyMongo asynchrone ; Nginx transmet `/api/*` au service.
 - `mongos` : routeur MongoDB unique pour l'application.
 - `config1`, `config2`, `config3` : serveurs de configuration dans `configReplSet`.
-- `shard1a`, `shard1b` : replica set `shard1ReplSet`.
-- `shard2a`, `shard2b` : replica set `shard2ReplSet`.
+- `shard1a`, `shard1b`, `shard1c` : replica set `shard1ReplSet`.
+- `shard2a`, `shard2b`, `shard2c` : replica set `shard2ReplSet`.
 - `mongo-init` : initialisation automatique et idempotente du cluster.
 - Docker Compose coordonne les services et attend mongos, l'initialisation puis l'API avant de demarrer le frontend.
 
@@ -23,11 +23,11 @@ frontend:80 -> api:8000 -> mongos:27017
                +----------------+----------------+
                |                                 |
       shard1ReplSet/27018               shard2ReplSet/27018
-      2 membres, copies des donnees    2 membres, copies des donnees
+      3 membres, copies des donnees    3 membres, copies des donnees
 ```
 
 Les trois serveurs de configuration constituent un replica set. Chaque shard
-constitue egalement un replica set de deux membres. Mongos relaie les
+constitue egalement un replica set de trois membres. Mongos relaie les
 requetes sans servir de stockage persistant.
 
 ## Choix de la cle de sharding

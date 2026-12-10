@@ -18,17 +18,17 @@ for uri in "mongodb://shard1a:27018/?directConnection=true" "mongodb://shard2a:2
   docker compose exec -T mongos mongosh "$uri" --quiet --eval '
     const status = db.adminCommand({ replSetGetStatus: 1 });
     if (status.ok !== 1) quit(1);
-    if (status.members.length < 2) quit(2);
+    if (status.members.length < 3) quit(2);
     print(status.set + ": " + status.members.length + " members");
   ' || fail "Replica set membership is incomplete"
 done
 
 echo "== Fixture data copies =="
-for pair in "shard1a shard1b shard1ReplSet" "shard2a shard2b shard2ReplSet"; do
+for pair in "shard1a shard1b shard1c shard1ReplSet" "shard2a shard2b shard2c shard2ReplSet"; do
   set -- $pair
-  for node in "$1" "$2"; do
-    count=$(docker compose exec -T "$node" mongosh --quiet --eval '
-      db.getMongo().setSecondaryOk();
+  for node in "$1" "$2" "$3"; do
+    count=$(    docker compose exec -T "$node" mongosh --host 127.0.0.1 --port 27018 --quiet --eval '
+      db.getMongo().setReadPref("primaryPreferred");
       print(db.getSiblingDB("trello").tasks.countDocuments({}));
     ' | tr -d '[:space:]')
     [[ "$count" =~ ^[0-9]+$ ]] || fail "Cannot read fixture data from $node"
@@ -38,13 +38,15 @@ done
 
 echo "== Sharding status =="
 sharding_status=$(docker compose exec -T mongos mongosh "mongodb://mongos:27017" --quiet --eval '
-  print(tojson(db.getSiblingDB("config").collections.find({ _id: { $in: ["trello.projects", "trello.tasks"] } }).toArray()));
+  print(EJSON.stringify(db.getSiblingDB("config").collections.find({ _id: { $in: ["trello.projects", "trello.tasks"] } }).toArray()));
 ')
 echo "$sharding_status"
-echo "$sharding_status" | grep -q '"dropped":false' || fail "Projects/tasks are not sharded"
+if [[ "$sharding_status" != *"trello.projects"* || "$sharding_status" != *"trello.tasks"* ]]; then
+  fail "Projects/tasks are not sharded"
+fi
 
-shard1_projects=$(docker compose exec -T shard1a mongosh --quiet --eval 'print(db.getSiblingDB("trello").projects.countDocuments({}))' | tr -d '[:space:]')
-shard2_projects=$(docker compose exec -T shard2a mongosh --quiet --eval 'print(db.getSiblingDB("trello").projects.countDocuments({}))' | tr -d '[:space:]')
+shard1_projects=$(docker compose exec -T shard1a mongosh --host 127.0.0.1 --port 27018 --quiet --eval 'print(db.getSiblingDB("trello").projects.countDocuments({}))' | tr -d '[:space:]')
+shard2_projects=$(docker compose exec -T shard2a mongosh --host 127.0.0.1 --port 27018 --quiet --eval 'print(db.getSiblingDB("trello").projects.countDocuments({}))' | tr -d '[:space:]')
 echo "Projects by shard: shard1=$shard1_projects shard2=$shard2_projects"
 if [[ "$shard1_projects" -eq 0 || "$shard2_projects" -eq 0 ]]; then
   fail "Fixture projects are not represented on both shards"
@@ -52,8 +54,8 @@ fi
 
 echo "== Automatic primary failover =="
 primary=""
-for node in shard1a shard1b; do
-  is_primary=$(docker compose exec -T "$node" mongosh --quiet --eval 'print(db.hello().isWritablePrimary)' | tr -d '[:space:]')
+for node in shard1a shard1b shard1c; do
+  is_primary=$(docker compose exec -T "$node" mongosh --host 127.0.0.1 --port 27018 --quiet --eval 'print(db.hello().isWritablePrimary)' | tr -d '[:space:]')
   if [[ "$is_primary" == "true" ]]; then
     primary="$node"
     break
@@ -62,15 +64,18 @@ done
 [[ -n "$primary" ]] || fail "Could not identify shard1 primary"
 
 secondary=""
-for node in shard1a shard1b; do
-  if [[ "$node" != "$primary" ]]; then secondary="$node"; fi
+for node in shard1a shard1b shard1c; do
+  if [[ "$node" != "$primary" ]]; then
+    secondary="$node"
+    break
+  fi
 done
 
 echo "Stopping $primary in shard1ReplSet"
 docker compose stop "$primary"
 deadline=$((SECONDS + 90))
 while (( SECONDS < deadline)); do
-  elected=$(docker compose exec -T "$secondary" mongosh --quiet --eval 'print(db.hello().isWritablePrimary)' | tr -d '[:space:]' || true)
+  elected=$(docker compose exec -T "$secondary" mongosh --host 127.0.0.1 --port 27018 --quiet --eval 'print(db.hello().isWritablePrimary)' | tr -d '[:space:]' || true)
   if [[ "$elected" == "true" ]]; then
     echo "$secondary elected primary"
     break
