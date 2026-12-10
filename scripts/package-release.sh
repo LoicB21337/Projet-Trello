@@ -9,6 +9,6 @@ rm -f "$archive"
 zip -r "$archive" \
   backend frontend mongo scripts docs \
   compose.yml README.md .env.example \
-  -x "*/__pycache__/*" "*/node_modules/*" "*.pyc"
+  -x "*/__pycache__/*" "*/node_modules/*" "*/.venv/*" "*.pyc" "*.pdf"
 
 echo "$archive"
